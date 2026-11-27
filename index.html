@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orbit dots</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="cv" role="img" aria-label="数学的な閉曲線の上を4色の点が等間隔で走り続けるアニメーション"></canvas>
+<script>
+(function () {
+  // ---- 調整用の設定 ----
+  var COLORS = ['#8DC63F', '#F23B1C', '#F7931E', '#1C75BC']; // カバー画像の4色
+  var LINE = '#9A9A94';   // 軌道線の色
+  var HOLD = 6;           // 1つの曲線を保つ秒数
+  var BLEND = 3;          // 次の曲線へ変形する秒数
+  var DOT_SPEED = 0.9;    // 点が曲線上を進む速さ
+  var ROT_SPEED = 0.25;   // 全体の回転の速さ
+  var TILT = 0.45;        // 見下ろす角度（ラジアン）
+  var FOCAL = 3.2;        // 遠近の強さ（小さいほど強い）
+  var NSEG = 220;         // 曲線の分割数
+
+  var cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  var W = 0, H = 0, SEG = HOLD + BLEND, TAU = Math.PI * 2;
+
+  function setup() {
+    var d = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+  }
+  function rX(v, a) { var c = Math.cos(a), s = Math.sin(a); return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c]; }
+  function rY(v, a) { var c = Math.cos(a), s = Math.sin(a); return [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c]; }
+
+  // u は 0〜2π。すべて閉曲線。
+  var curves = [
+    // 円
+    function (u) { return [Math.cos(u), 0, Math.sin(u)]; },
+    // 波打つ輪（トーラス上を5回巻くコイル）
+    function (u) { var R = 0.72 + 0.26 * Math.cos(5 * u); return [R * Math.cos(u), 0.26 * Math.sin(5 * u), R * Math.sin(u)]; },
+    // 三葉結び目
+    function (u) { return [(Math.sin(u) + 2 * Math.sin(2 * u)) / 3, (Math.cos(u) - 2 * Math.cos(2 * u)) / 3, -Math.sin(3 * u) / 3 * 1.4]; },
+    // 3次元リサージュ曲線（2:3:1）
+    function (u) { return [0.9 * Math.sin(2 * u), 0.9 * Math.sin(3 * u), 0.9 * Math.cos(u)]; },
+    // 8の字
+    function (u) { return [Math.sin(u), 0.62 * Math.sin(2 * u), 0.5 * Math.cos(u)]; }
+  ];
+
+  function ease(x) { return x * x * x * (x * (6 * x - 15) + 10); }
+
+  function frame(ms) {
+    var t = ms / 1000, k = Math.floor(t / SEG), w = t - k * SEG;
+    var A = curves[k % curves.length], B = curves[(k + 1) % curves.length];
+    var e = w < HOLD ? 0 : ease((w - HOLD) / BLEND);
+    var S = Math.min(H * 0.4, W * 0.36), rot = t * ROT_SPEED;
+    var base = Math.max(3.5, Math.min(H, W) * 0.028);
+
+    function P(u) {
+      var a = A(u), b = B(u);
+      var v = rX(rY([a[0] + (b[0] - a[0]) * e, a[1] + (b[1] - a[1]) * e, a[2] + (b[2] - a[2]) * e], rot), TILT);
+      var pr = FOCAL / (FOCAL + v[2]);
+      return { x: W / 2 + v[0] * S * pr, y: H / 2 - v[1] * S * pr, z: v[2], pr: pr, near: Math.max(0, Math.min(1, (1.1 - v[2]) / 2.2)) };
+    }
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineWidth = 1; ctx.lineCap = 'round'; ctx.strokeStyle = LINE;
+    var prev = P(0);
+    for (var j = 1; j <= NSEG; j++) {
+      var cur = P(j / NSEG * TAU);
+      ctx.globalAlpha = 0.2 + 0.6 * cur.near;
+      ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(cur.x, cur.y); ctx.stroke();
+      prev = cur;
+    }
+
+    var pts = [];
+    for (var i = 0; i < 4; i++) { var p = P(t * DOT_SPEED + i * TAU / 4); p.i = i; pts.push(p); }
+    pts.sort(function (m, n) { return n.z - m.z; }).forEach(function (p) {
+      ctx.globalAlpha = 0.6 + 0.4 * p.near;
+      ctx.fillStyle = COLORS[p.i];
+      ctx.beginPath(); ctx.arc(p.x, p.y, base * p.pr * p.pr, 0, TAU); ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  setup(); frame(11000);
+  window.addEventListener('resize', function () { setup(); frame(11000); });
+  var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (!reduce) { (function loop(ms) { frame(ms); requestAnimationFrame(loop); })(0); }
+})();
+</script>
+</body>
+</html>
